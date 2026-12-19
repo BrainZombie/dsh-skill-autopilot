@@ -22,6 +22,7 @@ import { join, dirname } from 'node:path';
 import { gateDecision, lintSkillDoc, scrubVolatile } from '../lib/policy.js';
 import { scanPluginSkills, similarity } from '../lib/inventory.js';
 import { SkillsBridge } from '../lib/mnemon.js';
+import { profileNodeModules } from '../lib/profile-paths.mjs';
 import { runPass, runAudit, normalizeConfig, createState } from '../lib/pipeline.js';
 
 let failures = 0;
@@ -143,10 +144,10 @@ console.log('\n[2] doc lint');
 console.log('\n[3] plugin-skill inventory');
 {
     const dshHome = process.env.DSH_HOME?.trim() || join(process.env.USERPROFILE ?? '', '.dsh');
-    const roots = [join(dshHome, 'profiles', 'web', 'node_modules')];
+    const roots = [...profileNodeModules(dshHome), join(dshHome, 'profiles', 'web', 'node_modules')];
     // 插件技能来自「本机已装的插件」：干净机器上没有 profile，这里没有可验的东西。
     if (roots.some((root) => existsSync(root)) === false) {
-        skip('扫描到插件技能', '本机没有 profiles/web/node_modules（干净机器/CI）');
+        skip('扫描到插件技能', '本机没有 profile 的 node_modules（干净机器/CI）');
     } else {
         const found = await scanPluginSkills(roots, { limit: 400 });
         check('扫描到插件技能', found.length > 0, `${found.length} 条`);
@@ -339,7 +340,7 @@ try {
         effect: () => {},
     };
 
-    const realProfileModules = join(realDshHome, 'profiles', 'web', 'node_modules');
+    const realProfileModules = profileNodeModules(realDshHome);
     process.env.DSH_HOME = tempDshHome;
     process.env.DSH_AGENTS_HOME = tempAgentsHome;
 
@@ -351,7 +352,7 @@ try {
         policy,
         logDir: join(scratch, 'logs'),
         pluginScanRoots: [join(tempDshHome, 'profiles', 'web', 'node_modules')],
-        moduleSearchDirs: [realProfileModules],
+        moduleSearchDirs: realProfileModules,
     });
 
     // --- full audit on the same isolated fixture -------------------------------

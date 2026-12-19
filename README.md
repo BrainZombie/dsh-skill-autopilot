@@ -8,7 +8,7 @@
 
 | 需要什么 | 版本 | 为什么 |
 | --- | --- | --- |
-| DeepSeek Harness | >= 0.2.0 | 提供 `tools` / `llm` 服务与插件挂载点 |
+| DeepSeek Harness | >= 0.2.0-rc.1, < 0.4.0-0 | 提供 `tools` / `llm` 服务与插件挂载点 |
 | Node.js | >= 20 | 主机侧全是 ESM |
 | `dsh-mnemon-source-skills`（可选 peer） | >= 0.4.0 | 技能数据源；缺失时插件仍可加载，但读不到 `pending` 建议 |
 | 一个可用的审查模型 | — | 走设置页默认模型，或在 `config.reviewer` 里显式填 `provider` / `model` |
