@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | DeepSeek Harness | >= 0.2.0-rc.1, < 0.4.0-0 | 提供 `tools` / `llm` 服务与插件挂载点 |
 | Node.js | >= 20 | 主机侧全是 ESM |
-| `dsh-mnemon-source-skills`（可选 peer） | >= 0.4.0 | 技能数据源；缺失时插件仍可加载，但读不到 `pending` 建议 |
+| `dsh-mnemon-source-skills`（可选 peer） | >= 0.4.0（`skill-merge` 需 >= 0.6.3，缺失时自动回退草稿通道） | 技能数据源；缺失时插件仍可加载，但读不到 `pending` 建议 |
 | 一个可用的审查模型 | — | 走设置页默认模型，或在 `config.reviewer` 里显式填 `provider` / `model` |
 
 ---
@@ -30,8 +30,10 @@ pending 建议 ──► 审查模型(你选的) ──► 确定性闸门 ─�
    - 没有强信号（`procedure / correction / directive / skill-gap / skill-misleading / approach-change`）→ 不建；
    - **插件已提供该能力** → 不建（对照的是宿主实际广告的技能，含插件技能）；
    - 与已有技能相似度 ≥ `mergeSimilarity`，或与已有技能同属 `xxx-*` 前缀簇**且内容确实相关** → **强制归并**，不许新增兄弟技能；
-   - 本轮 `create` 超过 `maxNewPerRun` → 留到下一轮（防止一次灌进一堆碎片）；
-   - 打包后的 `SKILL.md` 过 lint（见 §3）。
+- 本轮 `create` 超过 `maxNewPerRun` → 留到下一轮（防止一次灌进一堆碎片）；
+- `mnemon` 自己的 triage 判为 `one-off` 的建议（单窗口、步数少）→ 直接 `dismiss`（`policy.respectTriage`，默认开）；
+- `mnemon` 的 auto-adopt 队列正在处理（`queued` / `drafting` / `backtesting` / `rewriting`）的建议 → 跳过，不和它抢写；
+- 打包后的 `SKILL.md` 过 lint（见 §3）。
 4. **打包**：为通过的条目单独再调一次模型，产出正文；顺手剔除会腐化的内容（日期、会话 id、uuid、机器绝对路径、「N 小时前」）。
 5. **落盘**：`recordDraft` → `adoptDraft`，走技能数据源自己的写入口：建议置为 `adopted`、生成版本记录、必要时可 `技能管理 → 版本/回收站` 回滚。**不直接写 SKILL.md**。
 
@@ -101,6 +103,7 @@ pending 建议 ──► 审查模型(你选的) ──► 确定性闸门 ─�
 | `policy.descriptionMaxChars` | `240` | description 上限 |
 | `policy.maxBodyChars` / `maxMergedBodyChars` | `16000` / `24000` | 正文字符上限 |
 | `policy.requireStrongSignal` | `true` | 必须有强信号 |
+| `policy.respectTriage` | `true` | 尊重 mnemon triage：`one-off` 建议直接 dismiss；`false` 时照常交给模型判断 |
 | `autoApply` | `false` | 定时任务是否直接落盘 |
 | `intervalMinutes` | `0` | >0 时后台定时跑（默认只 review） |
 | `logDir` | 空 = `$DSH_HOME/storages/skill-autopilot` | 日志目录 |
@@ -108,6 +111,8 @@ pending 建议 ──► 审查模型(你选的) ──► 确定性闸门 ─�
 想让判断更狠/更准：把 `reviewer.model` 指向更强的模型（如 `deepseek-reasoner`），把 `mergeSimilarity` 调到 `0.55`、`maxNewPerRun` 调到 `1`。
 
 > 实测提醒：`deepseek-flash` 给「新建」的自评通常在 0.65–0.8 之间；这是**校准值**不是裁决值，所以 `minModelConfidence` 默认只设 0.5。真正决定「配不配进库」的是建议置信度、强信号、去重与文档 lint。
+
+> 与 mnemon 0.5.7x 自进化的分工：mnemon 的 `skills.autoAdopt` 负责把**新的空闲复盘建议**在回测不打折的前提下自动落地；本插件负责对**存量 pending**做分类、归并和去碎片化，并在 `consolidate` 时优先调用 mnemon 的 `skill-merge`（原子完成幸存者更新 + 被吸收技能进回收站 + 版本/用例迁移）。两条流水线可以同时开：auto-adopt 进行中的建议会被本插件跳过。
 
 ## 6. 安装
 

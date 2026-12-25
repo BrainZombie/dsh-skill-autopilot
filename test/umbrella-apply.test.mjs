@@ -8,7 +8,7 @@
  * pipeline dismiss every member afterwards.
  */
 
-import { applyApproved } from '../lib/apply.js';
+import { applyApproved, applyConsolidation } from '../lib/apply.js';
 
 let passed = 0;
 const failures = [];
@@ -120,6 +120,64 @@ console.log('\n[guard] hard lint failure still blocks the write');
 
     check('未落盘', result.applied === false, JSON.stringify(result.notes));
     check('没有写 draft', bridge.calls.length === 0);
+}
+
+console.log('\n[consolidate] prefers the mnemon skill-merge mutation');
+
+{
+    const calls = [];
+    const bridge = {
+        async mergeSkills(input) {
+            calls.push({ op: 'merge', input });
+            return { skill: { key: 'user-dsh:keeper' }, trashed: [{ key: 'k2', name: 'absorbed-a', trashedTo: 'trash/x' }] };
+        },
+        async recordDraft() {
+            calls.push({ op: 'draft' });
+            return { id: 'd1' };
+        },
+    };
+    const result = await applyConsolidation({
+        bridge,
+        keeper: { name: 'keeper', key: 'user-dsh:keeper', hash: 'h1' },
+        merged: { name: 'keeper', content: '---\nname: keeper\ndescription: 类级技能\n---\n\n## 步骤\n1. x\n' },
+        absorbed: [{ name: 'absorbed-a', key: 'user-dsh:absorbed-a', hash: 'h2' }],
+        targetRoot: 'user-dsh',
+    });
+    check('调用 skill-merge', calls[0]?.op === 'merge');
+    check('不再走草稿通道', calls.every((call) => call.op === 'merge'));
+    check('expectedHashes 含幸存者与吸收者', calls[0]?.input?.expectedHashes?.['user-dsh:keeper'] === 'h1' && calls[0]?.input?.expectedHashes?.['user-dsh:absorbed-a'] === 'h2');
+    check('notes 提到回收站', result.notes.some((note) => note.includes('回收站')));
+}
+
+console.log('\n[consolidate] falls back to draft+trash when the composed name differs');
+
+{
+    const calls = [];
+    const bridge = {
+        async mergeSkills() {
+            calls.push('merge');
+        },
+        async recordDraft() {
+            calls.push('draft');
+            return { id: 'd1' };
+        },
+        async adoptDraft() {
+            calls.push('adopt');
+            return { skill: { key: 'k' } };
+        },
+        async trashSkill() {
+            calls.push('trash');
+            return {};
+        },
+    };
+    await applyConsolidation({
+        bridge,
+        keeper: { name: 'keeper', key: 'k1', hash: 'h1' },
+        merged: { name: 'new-umbrella', content: 'x' },
+        absorbed: [{ name: 'a', key: 'k2', hash: 'h2' }],
+        targetRoot: 'user-dsh',
+    });
+    check('名字变化 → 走旧通道', calls.join(',') === 'draft,adopt,trash');
 }
 
 if (failures.length > 0) {

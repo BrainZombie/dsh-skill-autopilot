@@ -30,6 +30,8 @@
           descriptionMaxChars: 240
           # 必须至少有一个强信号(procedure/correction/directive/skill-gap)
           requireStrongSignal: true
+          # 尊重 mnemon 的 triage：one-off（单窗口/步数少）建议直接 dismiss；false 时照常交模型判断
+          respectTriage: true
           # 归并时保留原技能正文的上限,超过就要求模型显式瘦身
           maxMergedBodyChars: 24000
         # 默认 dry-run：只出决策不写盘。true 才会真的打包+应用。

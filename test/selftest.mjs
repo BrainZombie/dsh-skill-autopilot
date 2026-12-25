@@ -19,7 +19,7 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 
-import { gateDecision, lintSkillDoc, scrubVolatile } from '../lib/policy.js';
+import { autoAdoptionInFlight, gateDecision, lintSkillDoc, scrubVolatile } from '../lib/policy.js';
 import { scanPluginSkills, similarity } from '../lib/inventory.js';
 import { SkillsBridge } from '../lib/mnemon.js';
 import { profileNodeModules } from '../lib/profile-paths.mjs';
@@ -116,12 +116,33 @@ console.log('\n[1] policy gates');
     );
     check('新建配额耗尽 → defer', budget.action === 'defer', budget.action);
 
-    const fresh = gateDecision(
-        { decision: 'create', skillName: 'capacity-planning' },
-        { suggestion: suggestion({ skillName: 'capacity-planning' }), existingSkills: [], pluginSkills: [], policy, createdSoFar: 0, similarity },
-    );
-    check('干净的新主题 → create', fresh.action === 'create', fresh.action);
-}
+       const fresh = gateDecision(
+           { decision: 'create', skillName: 'capacity-planning' },
+           { suggestion: suggestion({ skillName: 'capacity-planning' }), existingSkills: [], pluginSkills: [], policy, createdSoFar: 0, similarity },
+       );
+       check('干净的新主题 → create', fresh.action === 'create', fresh.action);
+
+        const oneOff = gateDecision(
+            { decision: 'create', skillName: 'capacity-planning' },
+            { suggestion: suggestion({ skillName: 'capacity-planning', triage: { version: 1, classification: 'one-off', windows: 1, sessions: 1, steps: 12, confidence: 0.9 } }), existingSkills: [], pluginSkills: [], policy, createdSoFar: 0, similarity },
+        );
+        check('triage=one-off → dismiss', oneOff.action === 'dismiss', oneOff.action);
+
+        const durable = gateDecision(
+            { decision: 'create', skillName: 'capacity-planning' },
+            { suggestion: suggestion({ skillName: 'capacity-planning', triage: { version: 1, classification: 'durable', windows: 3, sessions: 2, steps: 25, confidence: 0.9 } }), existingSkills: [], pluginSkills: [], policy, createdSoFar: 0, similarity },
+        );
+        check('triage=durable → 正常 create', durable.action === 'create', durable.action);
+
+        const oneOffIgnored = gateDecision(
+            { decision: 'create', skillName: 'capacity-planning' },
+            { suggestion: suggestion({ skillName: 'capacity-planning', triage: { version: 1, classification: 'one-off', windows: 1, sessions: 1, steps: 12, confidence: 0.9 } }), existingSkills: [], pluginSkills: [], policy: { ...policy, respectTriage: false }, createdSoFar: 0, similarity },
+        );
+        check('respectTriage=false → 照常 create', oneOffIgnored.action === 'create', oneOffIgnored.action);
+
+        check('auto-adopt 进行中 → 跳过', autoAdoptionInFlight({ autoAdoption: [{ stage: 'queued' }] }) === true);
+        check('auto-adopt 已结束 → 不再跳过', autoAdoptionInFlight({ autoAdoption: [{ stage: 'adopted' }] }) === false);
+    }
 
 console.log('\n[2] doc lint');
 {
@@ -178,7 +199,15 @@ try {
         version: 1,
         generation: 1,
         suggestions: [
-            suggestion({ id: 'st-allow-1', skillName: 'deck-rebuild-brief' }),
+            suggestion({
+                id: 'st-allow-1',
+                skillName: 'deck-rebuild-brief',
+                evidence: [
+                    { trajectoryId: 'tr-demo-1', steps: [1, 2, 3, 4, 5, 6, 7, 8] },
+                    { trajectoryId: 'tr-demo-2', steps: [1, 2, 3, 4, 5, 6] },
+                    { trajectoryId: 'tr-demo-3', steps: [1, 2, 3, 4, 5, 6, 7, 8] },
+                ],
+            }),
             suggestion({
                 id: 'st-dismiss-1',
                 skillName: 'apkseep-v2',
@@ -190,8 +219,8 @@ try {
         drafts: [],
         reviews: [],
         versions: [],
-        trajectories: [{
-            id: 'tr-demo-1',
+            trajectories: [{
+                id: 'tr-demo-1',
             sessionId: 'session-demo',
             sessionTitle: 'deck 重建',
             startedAt: new Date().toISOString(),
@@ -208,9 +237,41 @@ try {
                 { index: 1, turn: 1, kind: 'user', text: '把这三轮返修沉淀成流程，不要每次重新猜' },
                 { index: 2, turn: 2, kind: 'assistant', text: '先归因再澄清字段：命中「为什么返工」分类，把 N 轮意见收敛成一条判断' },
                 { index: 3, turn: 3, kind: 'tool', text: 'node scripts/inventory.mjs --out inventory.json', tool: { name: 'bash', ok: true } },
-            ],
-            annotations: [],
-        }],
+                ],
+                annotations: [],
+            }, {
+                id: 'tr-demo-2',
+                sessionId: 'session-demo',
+                sessionTitle: 'deck 重建',
+                startedAt: new Date().toISOString(),
+                endedAt: new Date().toISOString(),
+                stats: { turns: 3, userCharacters: 900, toolCalls: 9, toolFailures: 1, uniqueTools: 4, skills: [] },
+                annotationCount: 0,
+                signals: ['procedure'],
+                suggestionIds: ['st-allow-1'],
+                caseIds: [],
+                outcome: 'suggested',
+                pinned: false,
+                createdAt: new Date().toISOString(),
+                steps: [{ index: 1, turn: 1, kind: 'user', text: '把返修流程沉淀下来' }],
+                annotations: [],
+            }, {
+                id: 'tr-demo-3',
+                sessionId: 'session-demo',
+                sessionTitle: 'deck 重建',
+                startedAt: new Date().toISOString(),
+                endedAt: new Date().toISOString(),
+                stats: { turns: 3, userCharacters: 900, toolCalls: 9, toolFailures: 1, uniqueTools: 4, skills: [] },
+                annotationCount: 0,
+                signals: ['procedure'],
+                suggestionIds: ['st-allow-1'],
+                caseIds: [],
+                outcome: 'suggested',
+                pinned: false,
+                createdAt: new Date().toISOString(),
+                steps: [{ index: 1, turn: 1, kind: 'user', text: '返修交接要可复现' }],
+                annotations: [],
+            }],
         installs: [],
     };
     await writeFile(join(tempMnemon, 'skills', 'ledger.json'), `${JSON.stringify(ledger, null, 2)}\n`, 'utf8');
